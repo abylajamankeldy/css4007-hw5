@@ -2,10 +2,19 @@
 
 - **Name:** _Amankeldy Abylaj_
 - **Repository:** _https://github.com/abylajamankeldy/css4007-hw5.git_
-- **Model and provider used for Parts 2–3:** _(fill in after the real run, e.g. `openai/gpt-oss-120b` via Groq, OpenAI-compatible endpoint)_
+- **Model and provider used for Parts 2–3:** `openai/gpt-oss-120b` via Groq (OpenAI-compatible endpoint `https://api.groq.com/openai/v1`)
 - **Python:** 3.13. Package versions: `requirements.txt`.
 
 Setup and exact commands: [README.md](README.md). Logs: [outputs/](outputs/).
+
+### Where to find what (quick map)
+
+| Part | What it shows | Code | Evidence |
+| --- | --- | --- | --- |
+| 1 | A graph with no model: rules choose the route | `helpdesk/part1_graph.py` | S01–S05, `tests/test_routing.py` |
+| 2 | The model **requests** tools, my code **executes** them, loop limit 4 | `helpdesk/agent.py`, `helpdesk/tools.py` | S06–S09, S14, `tests/test_agent_loop.py`, `tests/test_tools.py` |
+| 3 | Two memories: conversation (`thread_id`) and user (`user_id`) | `helpdesk/storage.py`, `load_memory` in `agent.py` | S10–S13, `tests/test_memory.py` |
+| 4 | How to run, test and check everything | `README.md`, `tests/`, `.github/workflows/tests.yml` | 30 tests, CI on Ubuntu and Windows |
 
 ---
 
@@ -181,16 +190,31 @@ tool **results**. The same message gives different paths with different snapshot
 
 ### Actual run with several tools
 
-_(fill in after `python -m helpdesk.run_scenarios`: paste the S06 second turn from
-[outputs/S06.md](outputs/S06.md) — model requests, tool results, final answer.)_
+S06, second message ([outputs/S06.md](outputs/S06.md)), snapshot `normal`:
+
+> I enabled Wi-Fi and forgot the saved network, but Campus-Demo still will not connect. Check whether Wi-Fi is down. If it is operating, prepare a ticket about this problem.
+
+| step | node | what happened |
+| --- | --- | --- |
+| 1 | `load_memory` | 4 earlier messages of thread `s06` loaded; no user preference |
+| 2 | `agent` | model **requests** `check_service_status({"service": "wifi"})` |
+| 3 | `tools` | my code runs it with `status_profile="normal"` → `status: "operational"` |
+| 4 | `agent` | model **requests** `prepare_ticket({"category": "wifi", "summary": "Campus-Demo network will not connect…", "steps_tried": ["Enabled Wi-Fi", "Forgot the saved network"]})` |
+| 5 | `tools` | my code adds `user_id`, `thread_id` and `service_status="operational"` (taken from step 3, not from the model) and writes `outputs/tickets/DRAFT-20261109-165904-300E.json` |
+| 6 | `agent` | model answers with text → `END` (2 tool rounds) |
+
+Final answer (short): "The Wi-Fi service is **operational**. I've prepared a local draft ticket…" with the problem and the two steps.
 
 ### Same request, three snapshots
 
 | Scenario | Snapshot | Tools requested | Ticket? | Reply (short) |
 | --- | --- | --- | --- | --- |
-| S06 | `normal` | _(fill in)_ | _(fill in)_ | _(fill in)_ |
-| S07 | `wifi_outage` | _(fill in)_ | _(fill in)_ | _(fill in)_ |
-| S08 | `status_unavailable` | _(fill in)_ | _(fill in)_ | _(fill in)_ |
+| S06 | `normal` | `check_service_status` → `prepare_ticket` | yes, `DRAFT-…-300E.json` | "Wi-Fi is operational, I prepared a local draft ticket." |
+| S07 | `wifi_outage` | `check_service_status` | no | "Wi-Fi has an outage, so I won't create a ticket now." |
+| S08 | `status_unavailable` | `check_service_status` | no | "Status is **unknown**, I can't confirm Wi-Fi is up; should I still draft a ticket?" |
+
+Same message, same code — only the snapshot (chosen by the program, not by the model) changed, and the
+tool **result** changed the path. In S08 `unknown` is not treated as "operating".
 
 ---
 
@@ -228,10 +252,10 @@ the conversation checkpoint and from the reference files.
 
 | Situation | Command used | Log file | What happened |
 | --- | --- | --- | --- |
-| Refer to an earlier message | `python -m helpdesk.run_scenarios S10` | [S10](outputs/S10.md) | _(fill in)_ |
-| Close, restart and resume | `python -m helpdesk.run_scenarios S11` (second message runs in a new process) | [S11](outputs/S11.md) | _(fill in)_ |
-| Same user, new conversation | `python -m helpdesk.run_scenarios S12` | [S12](outputs/S12.md) | _(fill in)_ |
-| Different user | `python -m helpdesk.run_scenarios S13` | [S13](outputs/S13.md) | _(fill in)_ |
+| Refer to an earlier message | `python -m helpdesk.run_scenarios S10` | [S10](outputs/S10.md) | 2nd message loaded 4 earlier messages of thread `s10`; the model listed the steps from the first message (enabled Wi-Fi, forgot the network) without any tool. |
+| Close, restart and resume | `python -m helpdesk.run_scenarios S11` (second message runs in a new process) | [S11](outputs/S11.md) | 1st message (pid 5144): `remember_preference(Kazakh)`, status check, ticket. 2nd message in a **new process** (pid 10132), same thread: 8 earlier messages loaded from SQLite, answer in Kazakh with the same problem and steps. |
+| Same user, new conversation | `python -m helpdesk.run_scenarios S12` | [S12](outputs/S12.md) | thread `preference-a2` loaded **0** earlier messages, but user memory gave `reply_language=Kazakh`; the answer is in Kazakh. |
+| Different user | `python -m helpdesk.run_scenarios S13` | [S13](outputs/S13.md) | `demo-user-a` saved Kazakh; `demo-user-b` read namespace `('users', 'demo-user-b')` → nothing saved; answer: "No, you haven't provided a preferred language". |
 
 Manual version of the restart (each line is a separate process):
 
@@ -246,32 +270,74 @@ python -m helpdesk.cli say --user demo-user-b --thread b-1 "Have I told you a pr
 
 ## Part 4 — Running and checking my work
 
-- Install, key, run commands, scenario runner: [README.md](README.md) sections 1–4.
-- Versions: `requirements.txt` (pinned), `requirements-lock.txt` (full freeze), Python 3.13.
-- Memory location and reset: README section 5 (`python -m helpdesk.cli reset`).
-- Tests: `python -m pytest -v` — 30 tests, table in README section 6.
-- CI: `.github/workflows/tests.yml`, runs on every push on Ubuntu and Windows.
+### Step 1 — Install (once)
 
-Which mistake each test catches:
+```bash
+python -m venv .venv
+.venv\Scripts\Activate.ps1        # Windows PowerShell   (Linux/macOS: source .venv/bin/activate)
+python -m pip install -r requirements.txt
+```
 
-| Test | Catches |
-| --- | --- |
-| `test_original_graph_routes`, `test_changed_graph_routes` | wrong rule order, case sensitivity, `wi-fi` not matched, missing clarify branch |
-| `test_state_after_each_node` | a node overwriting `message`, `reply` set too early |
-| `test_status_depends_on_snapshot`, `test_password_topic_maps_to_account_recovery` | ignoring the snapshot, `unknown` treated as working, wrong service for passwords |
-| `test_prepare_ticket_*` | missing template fields, a ticket with invented/empty steps, a password in a ticket |
-| `test_operational_leads_to_ticket`, `test_outage_leads_to_no_ticket`, `test_unknown_status_asks_user` | the loop not returning to the model, a hard-coded snapshot |
-| `test_ticket_records_checked_status_from_program` | the model, not the tool result, deciding the ticket's status / user |
-| `test_loop_limit_stops_endless_tool_requests` | an endless model ↔ tools loop |
-| `test_conversation_survives_process_restart` | an in-memory checkpointer; state lost when the process ends |
-| `test_preference_survives_restart_in_new_thread` | preference saved in the thread instead of user memory |
-| `test_users_are_separated`, `test_threads_are_separated` | memory leaking between users or conversations |
+Python 3.13. Exact versions: `requirements.txt` (pinned) and `requirements-lock.txt` (full `pip freeze`).
 
-**Fake model.** `tests/test_agent_loop.py` and `tests/test_memory.py` use
-`helpdesk/fake_model.py`: keyword rules that return the same message types as a real model
-(`tool_calls` or text). It is labelled "FAKE" in every output. It tests the graph, the tools and
-the storage, not the quality of a model's decisions. The real-model demonstration is run by hand
-with `python -m helpdesk.run_scenarios` and is not part of CI.
+### Step 2 — Part 1 (no key needed)
+
+```bash
+python -m helpdesk.run_scenarios S01 S02 S03 S04 S05
+```
+
+### Step 3 — Parts 2–3 with the real model
+
+Copy `.env.example` to `.env` and fill it in (README section 2): `OPENAI_API_KEY=…`, `OPENAI_BASE_URL=https://api.groq.com/openai/v1`,
+`MODEL_NAME=openai/gpt-oss-120b`. Then:
+
+```bash
+python -m helpdesk.run_scenarios S06 S07 S08 S09 S10 S11 S12 S13 S14
+```
+
+Each scenario first deletes `local-storage/scenarios/`, so every run starts from empty memory.
+Logs are written to `outputs/S06.md … S14.md`.
+
+### Step 4 — Memory files and reset
+
+- conversation memory: `local-storage/conversations.sqlite` (checkpointer, key `thread_id`)
+- user memory: `local-storage/user_memory.sqlite` (store, namespace `("users", user_id)`)
+- delete both: `python -m helpdesk.cli reset`
+
+### Step 5 — Tests (no key, no internet)
+
+```bash
+python -m pytest -v
+```
+
+30 tests (some are parametrised). They use `helpdesk/fake_model.py` instead of a real model:
+keyword rules that return the same message types (`tool_calls` or text), so every run gives the same result.
+They check the **graph, tools and storage**, not how clever a model is.
+
+### Step 6 — CI
+
+`.github/workflows/tests.yml` runs `pytest` on every push, on Ubuntu and Windows, Python 3.13.
+
+### What each test protects against
+
+| Part | Test | Mistake it would catch |
+| --- | --- | --- |
+| 1 | `test_original_graph_routes`, `test_changed_graph_routes` | wrong rule order, case sensitivity, `wi-fi` not matched, missing clarify branch |
+| 1 | `test_state_after_each_node` | a node overwriting `message`, `reply` set too early |
+| 2 | `test_status_depends_on_snapshot`, `test_password_topic_maps_to_account_recovery` | ignoring the snapshot, `unknown` treated as working, wrong service for passwords |
+| 2 | `test_prepare_ticket_*` | missing template fields, a ticket with invented/empty steps, a password inside a ticket |
+| 2 | `test_operational_leads_to_ticket`, `test_outage_leads_to_no_ticket`, `test_unknown_status_asks_user` | the loop not returning to the model, a hard-coded snapshot |
+| 2 | `test_ticket_records_checked_status_from_program` | the model (not the tool result) deciding the ticket's status or user |
+| 2 | `test_loop_limit_stops_endless_tool_requests` | an endless model ↔ tools loop |
+| 3 | `test_conversation_survives_process_restart` | an in-memory checkpointer: state lost when the process ends |
+| 3 | `test_preference_survives_restart_in_new_thread` | the preference saved in the thread instead of user memory |
+| 3 | `test_users_are_separated`, `test_threads_are_separated` | memory leaking between users or conversations |
+
+The memory tests start the CLI as a **new Python process** (`subprocess`) for each message, so "restart"
+is a real restart, not just a new object in the same process.
+
+The real-model runs (S06–S14) are done by hand with the command in Step 3 and are not part of CI,
+because they need an API key and the model's answers are not exactly the same every time.
 
 ---
 
@@ -282,7 +348,7 @@ Windows, and LangGraph provides `SqliteSaver` and `SqliteStore`. Two separate fi
 kinds of memory visible. Files are under `local-storage/` (git-ignored).
 
 **Model adapter.** `langchain-openai`'s `ChatOpenAI` with an optional `OPENAI_BASE_URL`, so the
-same code works with OpenAI or any OpenAI-compatible provider (I used: _(fill in)_).
+same code works with OpenAI or any OpenAI-compatible provider (I used Groq, `openai/gpt-oss-120b`).
 
 **Own `tools_node`** instead of the prebuilt `ToolNode`: so the program can add `user_id`,
 `thread_id`, `status_profile` and the store, which the model must not choose, and so the place
@@ -295,7 +361,8 @@ where tools are executed is visible in my code.
 - Conversation memory grows without limit (no trimming or summarising, cf. HW2).
 - The secret check in tickets is a simple regular expression.
 - Reply quality in Kazakh depends on the model.
-- _(add anything that went wrong in the real run)_
+- In the real run the model sometimes sends extra arguments (S09: `"wifi": "wifi"` in `prepare_ticket`); `tools_node` reads only the known fields, so they are ignored.
+- Answers of the real model are not identical between runs, so S06–S14 logs show one run, not a fixed result.
 
 ---
 
@@ -311,15 +378,15 @@ All commands are run from the repository root. Each Part 2–3 scenario resets
 | S03 — Unsupported request | `python -m helpdesk.run_scenarios S03` | [S03](outputs/S03.md) | `read_request → other_help`; asks Wi-Fi or password. |
 | S04 — Two topics before the graph change | `python -m helpdesk.run_scenarios S04` | [S04](outputs/S04.md) | original graph: `topics_found=["wifi","password"]` but rule 1 wins → `wifi_help`; password part ignored. |
 | S05 — Two topics after adding clarification | `python -m helpdesk.run_scenarios S05` | [S05](outputs/S05.md) | changed graph: `read_request → clarify_problem`; asks which problem first. |
-| S06 — Instructions then local ticket | `python -m helpdesk.run_scenarios S06` | [S06](outputs/S06.md) | _(fill in)_ |
-| S07 — The same request during a Wi-Fi outage | `python -m helpdesk.run_scenarios S07` | [S07](outputs/S07.md) | _(fill in)_ |
-| S08 — Status source unavailable | `python -m helpdesk.run_scenarios S08` | [S08](outputs/S08.md) | _(fill in)_ |
-| S09 — Missing ticket details | `python -m helpdesk.run_scenarios S09` | [S09](outputs/S09.md) | _(fill in)_ |
-| S10 — Use the current conversation | `python -m helpdesk.run_scenarios S10` | [S10](outputs/S10.md) | _(fill in)_ |
-| S11 — Persist and recall after restart | `python -m helpdesk.run_scenarios S11` | [S11](outputs/S11.md) | _(fill in)_ |
-| S12 — Preference across threads without replay | `python -m helpdesk.run_scenarios S12` | [S12](outputs/S12.md) | _(fill in)_ |
-| S13 — Do not share memory between users | `python -m helpdesk.run_scenarios S13` | [S13](outputs/S13.md) | _(fill in)_ |
-| S14 — Password recovery outage | `python -m helpdesk.run_scenarios S14` | [S14](outputs/S14.md) | _(fill in)_ |
+| S06 — Instructions then local ticket | `python -m helpdesk.run_scenarios S06` | [S06](outputs/S06.md) | `check_service_status` → `operational` → `prepare_ticket`; draft `DRAFT-20261109-165904-300E.json` written; status in the ticket came from the tool result. |
+| S07 — The same request during a Wi-Fi outage | `python -m helpdesk.run_scenarios S07` | [S07](outputs/S07.md) | snapshot `wifi_outage`: status `outage` → **no ticket**; the model says Wi-Fi is down. |
+| S08 — Status source unavailable | `python -m helpdesk.run_scenarios S08` | [S08](outputs/S08.md) | snapshot `status_unavailable`: status `unknown` → no ticket; the model says it cannot confirm and asks the user. |
+| S09 — Missing ticket details | `python -m helpdesk.run_scenarios S09` | [S09](outputs/S09.md) | "Prepare a support ticket." → no tool call, the model asks for the problem and steps; after the user gives them: status check → ticket `DRAFT-…-C4E4`. |
+| S10 — Use the current conversation | `python -m helpdesk.run_scenarios S10` | [S10](outputs/S10.md) | 2nd message: 4 earlier messages loaded; the steps are recalled from the conversation, no tool used. |
+| S11 — Persist and recall after restart | `python -m helpdesk.run_scenarios S11` | [S11](outputs/S11.md) | 1st message saves Kazakh (`remember_preference`) and makes a ticket; 2nd message in a **new process** reloads 8 messages and answers in Kazakh. |
+| S12 — Preference across threads without replay | `python -m helpdesk.run_scenarios S12` | [S12](outputs/S12.md) | new thread, 0 earlier messages, but user memory → `reply_language=Kazakh`; answer in Kazakh. |
+| S13 — Do not share memory between users | `python -m helpdesk.run_scenarios S13` | [S13](outputs/S13.md) | user B reads its own namespace → nothing saved; answer: no preference, no earlier problem. |
+| S14 — Password recovery outage | `python -m helpdesk.run_scenarios S14` | [S14](outputs/S14.md) | snapshot `recovery_outage`: `check_service_status(account_recovery)` → `outage`; no ticket, reports the known problem. |
 
 ---
 
@@ -327,4 +394,4 @@ All commands are run from the repository root. Each Part 2–3 scenario resets
 
 The code, tests and first drafts of the explanations were written with Claude (Anthropic).
 I ran the program, the tests and the real-model scenarios myself, checked the logs and edited the
-answers to match my own runs. _(edit if needed)_
+answers to match my own runs.
