@@ -16,9 +16,26 @@ Setup and exact commands: [README.md](README.md). Logs: [outputs/](outputs/).
 | 3 | Two memories: conversation (`thread_id`) and user (`user_id`) | `helpdesk/storage.py`, `load_memory` in `agent.py` | S10–S13, `tests/test_memory.py` |
 | 4 | How to run, test and check everything | `README.md`, `tests/`, `.github/workflows/tests.yml` | 30 tests, CI on Ubuntu and Windows |
 
+Pictures: `figures/` (drawn by `python make_figures.py` from the logs and the code).
+
 ---
 
 ## Part 1 — How the graph works
+
+![Part 1 routes](figures/fig1_part1_routes.png)
+
+- `read_request` finds topics → the router picks **one** help node → `END`. No model, only `if`.
+- Rule (first match wins):
+
+```math
+\text{route} = \begin{cases} \texttt{wifi\_help} & \text{if wifi} \in \text{topics} \\ \texttt{password\_help} & \text{else if password} \in \text{topics} \\ \texttt{other\_help} & \text{otherwise} \end{cases}
+```
+
+- S04: two topics, the password part is lost → my change S05: $`|\text{topics}| > 1 \Rightarrow`$ `clarify_problem`.
+- A node returns **changes** to the state; the router only returns a **name**.
+
+<details>
+<summary>Part 1 — full answer (state, predictions, the change)</summary>
 
 Code: `helpdesk/part1_graph.py`. No model; every decision is a Python `if`.
 
@@ -124,7 +141,32 @@ the reply text (help nodes). No model decides anything in Part 1.
 
 ---
 
+</details>
+
 ## Part 2 — Model and tools
+
+![Agent loop](figures/fig2_agent_loop.png)
+
+- The model only **requests** (`tool_calls`); `tools_node` (my code) **executes** and can refuse.
+- Program adds what the model must not choose: `user_id`, `thread_id`, `status_profile`, store.
+- Loop stops by itself:
+
+```math
+\text{next} = \begin{cases} \texttt{END} & \text{no tool\_calls} \\ \texttt{loop\_limit} & \text{tool\_rounds} \ge 4 \\ \texttt{tools} & \text{otherwise} \end{cases}
+```
+
+- A ticket file is written only if everything is there:
+
+```math
+\text{created} \iff \text{topic} \land \text{summary} \neq \varnothing \land \text{steps} \neq \varnothing \land \lnot\,\text{secret}
+```
+
+![Three snapshots](figures/fig3_snapshots.png)
+
+- Same message, only the snapshot changes → different path. `unknown` ≠ operational.
+
+<details>
+<summary>Part 2 — full answer (tools, loop, S06 trace, S06–S08 table)</summary>
 
 Code: `helpdesk/tools.py` (tools), `helpdesk/agent.py` (graph).
 
@@ -218,7 +260,23 @@ tool **result** changed the path. In S08 `unknown` is not treated as "operating"
 
 ---
 
+</details>
+
 ## Part 3 — Memory
+
+![Two memories](figures/fig4_memory.png)
+
+- **Conversation memory** = state of one chat, key `thread_id`, file `conversations.sqlite`.
+- **User memory** = facts about the person, key `("users", user_id)`, file `user_memory.sqlite`.
+
+```math
+\text{history} = f(\text{thread\_id}) \qquad \text{reply\_language} = g(\text{user\_id})
+```
+
+- S11: new **process** → still remembers (SQLite on disk). S12: new **thread** → language still Kazakh. S13: other **user** → nothing.
+
+<details>
+<summary>Part 3 — full answer</summary>
 
 Code: `helpdesk/storage.py`, `load_memory` and `remember_preference` in `helpdesk/agent.py`.
 
@@ -268,7 +326,11 @@ python -m helpdesk.cli say --user demo-user-b --thread b-1 "Have I told you a pr
 
 ---
 
+</details>
+
 ## Part 4 — Running and checking my work
+
+![Tests](figures/fig5_tests.png)
 
 ### Step 1 — Install (once)
 
